@@ -6,6 +6,9 @@
 @inject DiscoveryScheduleService DiscoverySchedule
 @inject DevOpsAgent.Application.Updates.UpdateScheduleService UpdateSchedule
 @inject ExecutionModeService ExecutionModes
+@inject TrustedOperatorCidrsService TrustedCidrs
+@inject MonitoringControlState MonitoringControl
+@inject IAppSettingRepository AppSettings
 @inject NotificationService Notifications
 @inject DailyDigestService DailyDigest
 @inject ToolCallLimitService ToolLimits
@@ -66,6 +69,28 @@
                 </section>
             }
         </section>
+
+        <section class="ui-card execution-modes-card" aria-labelledby="trusted-cidrs-title">
+            <header class="ui-card-header"><h2 id="trusted-cidrs-title">Trusted operator &amp; VPN ranges</h2></header>
+            <p class="muted">Protect your VPN gateway IPs or private VPN subnets so <span class="mono">block_ip</span> can never lock you out.</p>
+            @if (!string.IsNullOrWhiteSpace(_trustedCidrsError))
+            {
+                <div class="settings-message error" role="alert">@_trustedCidrsError</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(_trustedCidrsMessage))
+            {
+                <div class="settings-message success" role="status">@_trustedCidrsMessage</div>
+            }
+            <div class="field">
+                <label for="trusted-cidrs-input">Trusted IPs / CIDRs (one per line or comma-separated)</label>
+                <textarea id="trusted-cidrs-input" class="mono" rows="4" @bind="_trustedCidrsInput"
+                          placeholder="10.8.0.0/24&#10;203.0.113.10"></textarea>
+                <span class="field-helper">Checked on every <span class="mono">block_ip</span> proposal and approval alongside active operator sessions.</span>
+            </div>
+            <button class="ui-button primary" type="button" disabled="@_savingTrustedCidrs" @onclick="SaveTrustedCidrsAsync">
+                @(_savingTrustedCidrs ? "Saving…" : "Save trusted ranges")
+            </button>
+        </section>
     }
     else if (_section == "Discovery")
     {
@@ -117,6 +142,19 @@
             <button class="ui-button primary" type="button" disabled="@_savingUpdateSchedule" @onclick="SaveUpdateScanIntervalAsync">
                 @(_savingUpdateSchedule ? "Saving…" : "Save update schedule")
             </button>
+        </section>
+
+        <section class="ui-card discovery-settings-card" aria-labelledby="vpn-watchdog-title">
+            <header class="ui-card-header"><h2 id="vpn-watchdog-title">Workstation &amp; VPN watchdog</h2></header>
+            <p class="muted">Keep background monitoring quiet when your personal VPN is disconnected or you are on a limited connection.</p>
+            @if (!string.IsNullOrWhiteSpace(_watchdogMessage))
+            {
+                <div class="settings-message success" role="status">@_watchdogMessage</div>
+            }
+            <SwitchRow Title="Pause background SSH watching" Helper="Skips automatic metrics, health checks, alert scans, and scheduled discovery/update scans until resumed"
+                       Value="@_monitoringPaused" ValueChanged="ToggleMonitoringPausedAsync" />
+            <SwitchRow Title="Suppress false outage storms when VPN drops" Helper="When all servers stop answering at once (2+ servers), hold server-unreachable alerts and open one local VPN notice instead"
+                       Value="@_vpnGuardEnabled" ValueChanged="ToggleVpnGuardAsync" />
         </section>
     }
     else if (_section == "Notifications")
@@ -477,6 +515,13 @@
     private bool _savingExecutionGroup;
     private string? _executionMessage;
     private string? _executionError;
+    private string _trustedCidrsInput = string.Empty;
+    private bool _savingTrustedCidrs;
+    private string? _trustedCidrsMessage;
+    private string? _trustedCidrsError;
+    private bool _monitoringPaused;
+    private bool _vpnGuardEnabled = true;
+    private string? _watchdogMessage;
     private bool _notificationsLoaded;
     private bool _telegramEnabled;
     private string _telegramToken = string.Empty;
@@ -649,11 +694,14 @@
         {
             _discoveryIntervalHours = await DiscoverySchedule.GetIntervalHoursAsync(CancellationToken.None);
             _updateScanIntervalHours = await UpdateSchedule.GetIntervalHoursAsync(CancellationToken.None);
+            _monitoringPaused = MonitoringControl.IsPaused;
+            _vpnGuardEnabled = MonitoringControl.VpnOutageGuardEnabled;
             _discoveryLoaded = true;
         }
         if (section == "Execution modes" && !_executionLoaded)
         {
             await LoadExecutionPoliciesAsync();
+            _trustedCidrsInput = await TrustedCidrs.GetRawAsync(CancellationToken.None);
             _executionLoaded = true;
         }
         if (section == "Notifications" && !_notificationsLoaded)
@@ -675,10 +723,49 @@
         }
         _executionMessage = null;
         _executionError = null;
+        _trustedCidrsMessage = null;
+        _trustedCidrsError = null;
+        _watchdogMessage = null;
         _notificationMessage = null;
         _notificationError = null;
         _digestMessage = null;
         _digestError = null;
+    }
+
+    private async Task SaveTrustedCidrsAsync()
+    {
+        _savingTrustedCidrs = true;
+        _trustedCidrsMessage = null;
+        _trustedCidrsError = null;
+        try
+        {
+            _trustedCidrsInput = await TrustedCidrs.SaveAsync(_trustedCidrsInput, CancellationToken.None);
+            _trustedCidrsMessage = "Trusted operator & VPN ranges saved.";
+        }
+        catch (ArgumentException exception)
+        {
+            _trustedCidrsError = exception.Message.Split(" (Parameter")[0];
+        }
+        finally
+        {
+            _savingTrustedCidrs = false;
+        }
+    }
+
+    private async Task ToggleMonitoringPausedAsync(bool paused)
+    {
+        await MonitoringControl.SetPausedAsync(paused, AppSettings, CancellationToken.None);
+        _monitoringPaused = MonitoringControl.IsPaused;
+        _watchdogMessage = _monitoringPaused ? "Background watching paused." : "Background watching resumed.";
+    }
+
+    private async Task ToggleVpnGuardAsync(bool enabled)
+    {
+        await MonitoringControl.SetVpnOutageGuardAsync(enabled, AppSettings, CancellationToken.None);
+        _vpnGuardEnabled = MonitoringControl.VpnOutageGuardEnabled;
+        _watchdogMessage = _vpnGuardEnabled
+            ? "VPN outage storm suppression enabled."
+            : "VPN outage storm suppression disabled.";
     }
 
     private async Task SaveNotificationsAsync()

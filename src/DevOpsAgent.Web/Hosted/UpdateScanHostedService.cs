@@ -1,4 +1,5 @@
 using DevOpsAgent.Application.Abstractions;
+using DevOpsAgent.Application.Monitoring;
 using DevOpsAgent.Application.Updates;
 
 namespace DevOpsAgent.Web.Hosted;
@@ -10,7 +11,8 @@ public sealed class UpdateScanHostedService(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
-    ILogger<UpdateScanHostedService> logger) : BackgroundService
+    ILogger<UpdateScanHostedService> logger,
+    MonitoringControlState? monitoringControl = null) : BackgroundService
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(5);
     private DateTimeOffset? _lastAttemptAt;
@@ -69,6 +71,10 @@ public sealed class UpdateScanHostedService(
 
     public async Task<bool> RunOnceIfDueAsync(CancellationToken cancellationToken)
     {
+        if (monitoringControl?.IsPaused == true)
+        {
+            return false;
+        }
         await using var scope = scopeFactory.CreateAsyncScope();
         var schedule = scope.ServiceProvider.GetRequiredService<UpdateScheduleService>();
         var intervalHours = await schedule.GetIntervalHoursAsync(cancellationToken);

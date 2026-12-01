@@ -612,6 +612,13 @@ public sealed class VmInspectorService(
         return $"{(int)duration.TotalDays}d {duration.Hours}h";
     }
 
+    public async Task<ServiceLogTailResult> TailLogsAsync(Guid serverId, string kind, string target, int lines = 80, CancellationToken cancellationToken = default)
+    {
+        var server = await servers.GetAsync(serverId, cancellationToken)
+            ?? throw new KeyNotFoundException("The selected server no longer exists.");
+        return await liveProbe.TailLogsAsync(server, kind, target, lines, cancellationToken);
+    }
+
     private static T? DeserializeRun<T>(CollectorRun? run) where T : class
     {
         if (run?.ResultJson is not { Length: > 0 } json)

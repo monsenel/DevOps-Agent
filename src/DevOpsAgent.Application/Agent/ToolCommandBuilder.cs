@@ -52,6 +52,7 @@ public sealed class ToolCommandBuilder(ToolRegistry tools, ConfigEditOptions? co
             ("list_updates", ListUpdatesArgs) => new(
                 "if command -v apt >/dev/null 2>&1; then apt list --upgradable 2>/dev/null; rc=$?; "
                 + "elif command -v dnf >/dev/null 2>&1; then dnf -C check-update; rc=$?; "
+                + "elif command -v apk >/dev/null 2>&1; then (apk list -u 2>/dev/null || apk version -l '<'); rc=$?; "
                 + "else printf '%s\\n' 'No supported package manager found.' >&2; exit 127; fi; "
                 + "ts=$(" + PackageListProbe.Command + "); ts=${ts%%.*}; "
                 + "if [ -n \"$ts\" ]; then printf 'Package lists last refreshed: %s\\n' \"$(date -u -d \"@$ts\" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || printf '%s' \"$ts\")\"; "
@@ -82,7 +83,22 @@ public sealed class ToolCommandBuilder(ToolRegistry tools, ConfigEditOptions? co
             // `needs-restarting -r` exits 1 when a reboot IS needed and 0 when it is not; any other status is unknown and treated as no reboot.
             + "elif command -v needs-restarting >/dev/null 2>&1; then rc=0; needs-restarting -r >/dev/null 2>&1 || rc=$?; "
             + "if [ \"$rc\" -eq 1 ]; then printf '%s\\n' 'REBOOT_REQUIRED=true'; else printf '%s\\n' 'REBOOT_REQUIRED=false'; fi; "
+            + "elif [ -d /lib/modules ] && [ ! -d \"/lib/modules/$(uname -r)\" ]; then printf '%s\\n' 'REBOOT_REQUIRED=true'; "
             + "else printf '%s\\n' 'REBOOT_REQUIRED=false'; fi";
+    }
+
+    /// <summary>
+    /// Builds a read-only package-manager dry-run simulation command (<c>apt-get install -s</c>, <c>dnf upgrade --assumeno</c>,
+    /// or <c>apk add --upgrade --simulate</c>) so operators can preview dependency changes before applying updates on production.
+    /// </summary>
+    public static string BuildSimulateUpdates(IEnumerable<string> packages)
+    {
+        var quoted = string.Join(" ", packages.Select(Quote));
+        return "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -s -- " + quoted
+            + "; elif command -v dnf >/dev/null 2>&1; then rc=0; dnf upgrade --assumeno -- " + quoted
+            + " || rc=$?; if [ \"$rc\" -eq 0 ] || [ \"$rc\" -eq 1 ]; then exit 0; else exit \"$rc\"; fi"
+            + "; elif command -v apk >/dev/null 2>&1; then apk add --upgrade --simulate --no-cache -- " + quoted
+            + "; else printf '%s\\n' 'No supported package manager found.' >&2; exit 127; fi";
     }
 
     private static string BuildBlockIp(BlockIpArgs value) =>

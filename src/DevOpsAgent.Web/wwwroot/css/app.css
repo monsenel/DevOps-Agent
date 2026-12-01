@@ -4249,3 +4249,119 @@ p {
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+.watchdog-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--dva-control-h);
+    padding: 0 14px;
+    border: 1px solid var(--dva-line);
+    border-radius: var(--dva-radius-control);
+    background: var(--dva-card);
+    color: var(--dva-ink);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.watchdog-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--dva-accent);
+}
+
+.watchdog-pill.active .watchdog-dot {
+    background: var(--dva-accent);
+}
+
+.watchdog-pill.paused {
+    background: var(--dva-warn-soft);
+    border-color: var(--dva-warn);
+    color: var(--dva-on-warn);
+}
+
+.watchdog-pill.paused .watchdog-dot {
+    background: var(--dva-warn);
+}
+
+.watchdog-pill.vpn-offline {
+    background: var(--dva-danger-soft);
+    border-color: var(--dva-danger);
+    color: var(--dva-on-danger);
+}
+
+.watchdog-pill.vpn-offline .watchdog-dot {
+    background: var(--dva-danger);
+}
+
+.ui-badge.danger-soft {
+    background: var(--dva-danger-soft);
+    color: var(--dva-on-danger);
+}
+
+.updates-high-impact-note {
+    flex: 1 1 100%;
+    padding: 8px 12px;
+    border-radius: var(--dva-radius-pill);
+    background: var(--dva-warn-soft);
+    color: var(--dva-on-warn);
+    font-size: 12px;
+}
+
+.updates-simulation {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--dva-line);
+    border-radius: var(--dva-radius-tile);
+    background: var(--dva-inset);
+}
+
+.updates-simulation-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.vm-log-viewer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 12px;
+    border: 1px solid var(--dva-line);
+    border-radius: var(--dva-radius-tile);
+    background: var(--dva-inset);
+}
+
+.vm-log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.vm-log-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.vm-log-pre {
+    margin: 0;
+    padding: 10px;
+    max-height: 260px;
+    overflow: auto;
+    border-radius: var(--dva-radius-pill);
+    background: var(--dva-inv);
+    color: var(--dva-on-inv);
+    font-size: 11px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+}

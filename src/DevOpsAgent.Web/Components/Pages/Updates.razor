@@ -207,7 +207,13 @@
                                                 <td class="mono">@(string.IsNullOrEmpty(package.CurrentVersion) ? "—" : package.CurrentVersion)</td>
                                                 <td class="mono">@package.CandidateVersion</td>
                                                 <td>@package.Repository</td>
-                                                <td><span class="ui-badge @(package.IsSecurity ? "warn" : "neutral")">@(package.IsSecurity ? "Security" : "Standard")</span></td>
+                                                <td>
+                                                    <span class="ui-badge @(package.IsSecurity ? "warn" : "neutral")">@(package.IsSecurity ? "Security" : "Standard")</span>
+                                                    @if (UpdateRiskClassifier.IsHighImpact(package.Name))
+                                                    {
+                                                        <span class="ui-badge danger-soft" title="Upgrading this package may restart core services, containers, SSH, or require a reboot">High impact</span>
+                                                    }
+                                                </td>
                                             </tr>
                                         }
                                     </tbody>
@@ -221,12 +227,36 @@
                                 }
                                 else
                                 {
-                                    <button class="ui-button primary" type="button" disabled="@(_busy || !_selected.Any(item => item.ServerId == server.ServerId))"
+                                    var selectedOnServer = _selected.Where(item => item.ServerId == server.ServerId).Select(item => item.Package).ToArray();
+                                    <button class="ui-button primary" type="button" disabled="@(_busy || selectedOnServer.Length == 0)"
                                             @onclick="() => ProposeAsync(server)">Review &amp; update selected</button>
+                                    <button class="ui-button secondary" type="button" disabled="@(_busy || selectedOnServer.Length == 0)"
+                                            @onclick="() => SimulateAsync(server)">@(_simulatingServerId == server.ServerId ? "Simulating…" : "Simulate (dry-run)")</button>
                                     <button class="ui-button secondary" type="button" disabled="@(!server.Packages.Any(item => item.IsSecurity))"
                                             @onclick="() => SelectSecurityOnly([server])">Select security only</button>
+                                    @if (selectedOnServer.Any(UpdateRiskClassifier.IsHighImpact))
+                                    {
+                                        <span class="updates-high-impact-note">Selection includes core kernel, Docker, nginx, OpenSSH, or C runtime packages — run a dry-run first.</span>
+                                    }
                                 }
                             </div>
+                            @if (_simulations.TryGetValue(server.ServerId, out var sim))
+                            {
+                                <div class="updates-simulation">
+                                    <div class="updates-simulation-head">
+                                        <strong>Dry-run preview (@(sim.Succeeded ? "ready" : "failed"))</strong>
+                                        <button type="button" class="ui-button secondary compact" @onclick="() => _simulations.Remove(server.ServerId)">Close</button>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(sim.Error))
+                                    {
+                                        <div class="settings-message error" role="alert">@sim.Error</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(sim.Output))
+                                    {
+                                        <CodeBlock Content="@sim.Output" />
+                                    }
+                                </div>
+                            }
                         }
                     </article>
                 }
@@ -256,6 +286,8 @@
     private readonly HashSet<(Guid ServerId, string Package)> _selected = [];
     private readonly List<string> _pendingCommands = [];
     private readonly List<string> _pendingServers = [];
+    private readonly Dictionary<Guid, UpdateSimulationResult> _simulations = [];
+    private Guid? _simulatingServerId;
     private string? _message;
     private bool _isError;
     private bool _loading = true;
@@ -328,6 +360,23 @@
     {
         if (args.Value is true || string.Equals(args.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) _selected.Add(key);
         else _selected.Remove(key);
+    }
+
+    private async Task SimulateAsync(ServerUpdateStatus server)
+    {
+        var names = _selected.Where(item => item.ServerId == server.ServerId).Select(item => item.Package).ToArray();
+        if (names.Length == 0) return;
+        _busy = true; _simulatingServerId = server.ServerId; _message = null; _isError = false;
+        try
+        {
+            var sim = await UpdateService.SimulateAsync(server.ServerId, names, CancellationToken.None);
+            _simulations[server.ServerId] = sim;
+        }
+        catch (Exception exception)
+        {
+            _simulations[server.ServerId] = new UpdateSimulationResult(false, string.Empty, exception.Message);
+        }
+        finally { _busy = false; _simulatingServerId = null; }
     }
 
     private async Task ProposeAsync(ServerUpdateStatus server)

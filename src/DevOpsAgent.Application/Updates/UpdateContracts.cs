@@ -41,3 +41,27 @@ public sealed record UpdateCollectionOutput(string AptOutput, string DnfOutput, 
     string ApkOutput = "", PackageManagerKind? PackageManager = null);
 public sealed record CollectedUpdateResult(PackageManagerKind PackageManager, string ResultJson,
     DateTimeOffset? PackageListsRefreshedAtUtc = null, bool CacheOnly = false, string SourcesJson = "[]");
+
+public sealed record UpdateSimulationResult(bool Succeeded, string Output, string? Error = null);
+
+public static class UpdateRiskClassifier
+{
+    private static readonly string[] HighImpactPrefixes =
+    [
+        "linux-image", "linux-headers", "linux-lts", "linux-virt", "linux-generic",
+        "docker", "containerd", "runc", "nginx", "openssh", "libc6", "musl", "openssl", "systemd"
+    ];
+
+    public static bool IsHighImpact(string packageName)
+    {
+        if (string.IsNullOrWhiteSpace(packageName)) return false;
+        foreach (var prefix in HighImpactPrefixes)
+        {
+            if (packageName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}

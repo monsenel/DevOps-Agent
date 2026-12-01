@@ -1,5 +1,7 @@
 using System.Text.Json;
 using DevOpsAgent.Application.Abstractions;
+using DevOpsAgent.Application.Agent;
+using DevOpsAgent.Application.Chat;
 using DevOpsAgent.Application.Discovery;
 using DevOpsAgent.Application.Updates;
 using DevOpsAgent.Domain.Servers;
@@ -32,5 +34,25 @@ public sealed class UpdatesCollectorService(
                 : PackageManagerKind.Dnf);
         return new(manager, JsonSerializer.Serialize(parsed.Data.Value.Deserialize<UpdatePackageDto[]>() ?? []),
             output.PackageListsRefreshedAtUtc, output.CacheOnly, JsonSerializer.Serialize(UpdatesCollector.ParseSources(output)));
+    }
+
+    public async Task<UpdateSimulationResult> SimulateAsync(Server server, IReadOnlyList<string> packages, CancellationToken cancellationToken)
+    {
+        if (packages.Count == 0)
+        {
+            return new UpdateSimulationResult(false, string.Empty, "Select at least one package to simulate.");
+        }
+
+        var command = ToolCommandBuilder.BuildSimulateUpdates(packages);
+        var result = await sshRunner.RunAsync(server.Id, command, new SshRunOptions(TimeSpan.FromSeconds(60)), cancellationToken);
+        var combined = string.IsNullOrWhiteSpace(result.StandardError)
+            ? result.StandardOutput
+            : string.IsNullOrWhiteSpace(result.StandardOutput)
+                ? result.StandardError
+                : $"{result.StandardOutput.TrimEnd()}\n{result.StandardError}";
+        var redacted = ChatContentRedactor.Redact(combined.Trim());
+        return result.ExitCode == 0
+            ? new UpdateSimulationResult(true, redacted.Length == 0 ? "Dry-run simulation completed with no output." : redacted)
+            : new UpdateSimulationResult(false, redacted, $"Dry-run exited with code {result.ExitCode}.");
     }
 }

@@ -63,6 +63,7 @@ builder.Services.AddScoped<ExecutionModeService>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddSingleton<IOperatorAddressRegistry, DevOpsAgent.Infrastructure.Security.OperatorAddressRegistry>();
 builder.Services.AddSingleton<IProtectedAddressSource, DevOpsAgent.Infrastructure.Security.ProtectedAddressSource>();
+builder.Services.AddScoped<TrustedOperatorCidrsService>();
 builder.Services.AddScoped<BanTargetGuard>();
 builder.Services.AddScoped<ActionExecutionService>();
 builder.Services.AddSingleton<ToolCommandBuilder>();
@@ -71,6 +72,7 @@ builder.Services.AddScoped<VmInspectorService>();
 builder.Services.AddScoped<LlmEdgeSuggestionService>();
 builder.Services.AddScoped<ProviderStatusState>();
 builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+builder.Services.AddSingleton<MonitoringControlState>();
 builder.Services.AddSingleton<AlertStatusState>();
 builder.Services.AddSingleton(builder.Configuration.GetSection(MonitoringCycleOptions.SectionName).Get<MonitoringCycleOptions>() ?? new MonitoringCycleOptions());
 builder.Services.AddHostedService<DiscoveryScheduler>();
@@ -122,6 +124,17 @@ var app = builder.Build();
 
 _ = app.Services.GetRequiredService<AdminCredentialVerifier>();
 await app.Services.ApplyMigrationsAsync();
+
+try
+{
+    await using var controlScope = app.Services.CreateAsyncScope();
+    await app.Services.GetRequiredService<MonitoringControlState>()
+        .LoadAsync(controlScope.ServiceProvider.GetRequiredService<IAppSettingRepository>(), CancellationToken.None);
+}
+catch (Exception exception)
+{
+    app.Logger.LogWarning(exception, "Could not load monitoring control state; using defaults.");
+}
 
 // Actions left Running by a crash or restart can never finish; mark them Failed instead of leaving them stuck.
 try

@@ -92,4 +92,11 @@ public sealed class UpdatesService(
         }
         return results.OrderBy(result => result.ServerName, StringComparer.OrdinalIgnoreCase).ToArray();
     }
+
+    public async Task<UpdateSimulationResult> SimulateAsync(Guid serverId, IReadOnlyList<string> packages, CancellationToken cancellationToken)
+    {
+        var server = await servers.GetAsync(serverId, cancellationToken)
+            ?? throw new KeyNotFoundException("The selected server no longer exists.");
+        return await collector.SimulateAsync(server, packages, cancellationToken);
+    }
 }

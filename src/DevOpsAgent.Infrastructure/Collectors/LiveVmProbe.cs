@@ -1,4 +1,5 @@
 using DevOpsAgent.Application.Abstractions;
+using DevOpsAgent.Application.Chat;
 using DevOpsAgent.Application.Discovery;
 using DevOpsAgent.Application.Monitoring;
 using DevOpsAgent.Domain.Servers;
@@ -74,5 +75,34 @@ public sealed class LiveVmProbe(
             listeners,
             timeProvider.GetUtcNow(),
             warnings.Count > 0 ? string.Join(" · ", warnings) : null);
+    }
+
+    public async Task<ServiceLogTailResult> TailLogsAsync(Server server, string kind, string target, int lines, CancellationToken cancellationToken)
+    {
+        var trimmed = target?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return new ServiceLogTailResult(false, trimmed, kind, string.Empty, timeProvider.GetUtcNow(), "Target service or container name is required.");
+        }
+
+        var clampedLines = Math.Clamp(lines, 10, 200);
+        var quoted = RemoteCommand.ShellQuote(trimmed);
+        var command = kind.ToLowerInvariant() switch
+        {
+            "docker" => $"docker logs --tail {clampedLines} --timestamps -- {quoted} 2>&1",
+            "systemd" => $"journalctl -u {quoted} -n {clampedLines} --no-pager 2>&1",
+            _ => throw new ArgumentException($"Unsupported log target kind '{kind}'.", nameof(kind))
+        };
+
+        var result = await sshRunner.RunAsync(server.Id, command, new SshRunOptions(CommandTimeout), cancellationToken);
+        var combined = string.IsNullOrWhiteSpace(result.StandardError)
+            ? result.StandardOutput
+            : string.IsNullOrWhiteSpace(result.StandardOutput)
+                ? result.StandardError
+                : $"{result.StandardOutput.TrimEnd()}\n{result.StandardError}";
+        var redacted = ChatContentRedactor.Redact(combined.TrimEnd());
+        return result.ExitCode == 0
+            ? new ServiceLogTailResult(true, trimmed, kind, redacted.Length == 0 ? "(no log lines returned)" : redacted, timeProvider.GetUtcNow())
+            : new ServiceLogTailResult(false, trimmed, kind, redacted, timeProvider.GetUtcNow(), $"Log command exited with code {result.ExitCode}.");
     }
 }

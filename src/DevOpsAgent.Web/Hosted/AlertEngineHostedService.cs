@@ -5,7 +5,8 @@ using DevOpsAgent.Domain.Monitoring;
 namespace DevOpsAgent.Web.Hosted;
 
 public sealed class AlertEngineHostedService(IServiceScopeFactory scopes, AlertStatusState status,
-    IHostApplicationLifetime lifetime, ILogger<AlertEngineHostedService> logger) : BackgroundService
+    IHostApplicationLifetime lifetime, ILogger<AlertEngineHostedService> logger,
+    MonitoringControlState? monitoringControl = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken serviceStopping)
     {
@@ -19,16 +20,19 @@ public sealed class AlertEngineHostedService(IServiceScopeFactory scopes, AlertS
         do
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            try
+            if (monitoringControl?.IsPaused != true)
             {
-                using var scope = scopes.CreateScope();
-                var service = scope.ServiceProvider.GetRequiredService<AlertService>();
-                await service.EvaluateAsync(stoppingToken);
-                status.Set(await service.GetOpenCountAsync(stoppingToken));
+                try
+                {
+                    using var scope = scopes.CreateScope();
+                    var service = scope.ServiceProvider.GetRequiredService<AlertService>();
+                    await service.EvaluateAsync(stoppingToken);
+                    status.Set(await service.GetOpenCountAsync(stoppingToken));
+                }
+                catch (OperationCanceledException exception) when (exception is SshShutdownException || stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception exception) { logger.LogError(exception, "Alert evaluation failed."); }
+                logger.LogInformation("Alert evaluation finished in {ElapsedMs} ms", started.ElapsedMilliseconds);
             }
-            catch (OperationCanceledException exception) when (exception is SshShutdownException || stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception exception) { logger.LogError(exception, "Alert evaluation failed."); }
-            logger.LogInformation("Alert evaluation finished in {ElapsedMs} ms", started.ElapsedMilliseconds);
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }

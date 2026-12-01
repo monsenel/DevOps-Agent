@@ -22,7 +22,8 @@ public sealed class AlertSignalSource(
     IUpdateScanRepository? updateScans = null,
     IUpdatePackageRepository? updatePackages = null,
     FileIntegrityService? fileIntegrity = null,
-    AnomalyBaselineService? anomalyBaselines = null) : IAlertSignalSource
+    AnomalyBaselineService? anomalyBaselines = null,
+    MonitoringControlState? monitoringControl = null) : IAlertSignalSource
 {
     private const int MaxParallelServers = 8;
 
@@ -34,6 +35,9 @@ public sealed class AlertSignalSource(
 
     /// <summary>The alert rule for pending OS security updates from the latest update scan (T9.1), Medium, one per server.</summary>
     public const string SecurityUpdatesRule = "security-updates-available";
+
+    /// <summary>Alert rule raised when every server drops simultaneously, indicating a local VPN or network outage.</summary>
+    public const string VpnOutageRule = "local-vpn-outage";
 
     private readonly MonitoringCycleOptions _cycle = cycleOptions ?? new MonitoringCycleOptions();
 
@@ -81,6 +85,20 @@ public sealed class AlertSignalSource(
                 return (Server: server, Status: notTried, Auth: await authLogScanner.GetCachedAsync(server, cancellationToken));
             }
         }));
+
+        var reachableCount = remote.Count(item => item.Status.Status is not null);
+        var networkFailureCount = remote.Count(item =>
+            item.Status.Status is null
+            && !item.Status.NotTried
+            && item.Status.HostKeyMismatch is null
+            && item.Status.Unreachable is not { IsAuthFailure: true });
+        var isVpnOutage = monitoringControl?.RecordCycleReachability(inventory.Count, reachableCount, networkFailureCount, now) == true;
+        if (isVpnOutage)
+        {
+            result.Add(Condition(VpnOutageRule, VpnOutageRule, AlertSeverity.Low, null, "VPN / Local link",
+                "VPN or local link appears disconnected",
+                $"None of the {inventory.Count} inventoried server(s) answered in this cycle. Server outage alerts are held until VPN/network reachability recovers."));
+        }
 
         foreach (var (server, (remoteStatus, hostKeyMismatch, unreachable, probeFailure, notTried), auth) in remote)
         {
@@ -138,13 +156,20 @@ public sealed class AlertSignalSource(
             }
             else if (remoteStatus is null)
             {
-                // T7.R21 (e): a host whose commands timed out answers on the network; give it its own wording.
-                var title = unreachable?.Kind == HostFailureKind.CommandTimeout
-                    ? $"{server.Name} is not answering commands"
-                    : $"{server.Name} is unreachable";
-                result.Add(Condition("server-unreachable", server.Id.ToString("N"), AlertSeverity.High, server.Id, server.Host,
-                    title, unreachable?.Message
-                        ?? $"The scheduled read-only SSH status probe failed: {probeFailure ?? "no usable answer"}."));
+                if (isVpnOutage)
+                {
+                    heldScopes.Add(new HeldRuleScope(server.Id, "server-unreachable"));
+                }
+                else
+                {
+                    // T7.R21 (e): a host whose commands timed out answers on the network; give it its own wording.
+                    var title = unreachable?.Kind == HostFailureKind.CommandTimeout
+                        ? $"{server.Name} is not answering commands"
+                        : $"{server.Name} is unreachable";
+                    result.Add(Condition("server-unreachable", server.Id.ToString("N"), AlertSeverity.High, server.Id, server.Host,
+                        title, unreachable?.Message
+                            ?? $"The scheduled read-only SSH status probe failed: {probeFailure ?? "no usable answer"}."));
+                }
             }
             else if (!remoteStatus.IsComplete)
             {
@@ -271,6 +296,47 @@ public sealed class AlertSignalSource(
                 var hostId = ReadServerIdFromNodeKey(change.NodeKey);
                 result.Add(Condition("new-listener", change.Key, AlertSeverity.Medium, hostId, change.NodeKey ?? change.Key,
                     "A new listener was discovered", change.Description));
+            }
+        }
+
+        if (history.Length >= 1)
+        {
+            var tlsRuns = (await snapshots.ListCollectorRunsAsync(history[0].Id, cancellationToken))
+                .Where(run => string.Equals(run.CollectorName, "tls", StringComparison.Ordinal))
+                .ToArray();
+            var tlsSucceededServers = new HashSet<Guid>();
+            foreach (var run in tlsRuns.Where(run => run.Status == CollectorRunStatus.Succeeded && !string.IsNullOrWhiteSpace(run.ResultJson)))
+            {
+                tlsSucceededServers.Add(run.ServerId);
+                try
+                {
+                    var tlsResult = System.Text.Json.JsonSerializer.Deserialize<TlsDiscoveryResult>(run.ResultJson!);
+                    if (tlsResult is null) continue;
+                    foreach (var cert in tlsResult.Certificates)
+                    {
+                        var daysRemaining = (int)Math.Floor((cert.NotAfterUtc - now).TotalDays);
+                        if (daysRemaining >= 14) continue;
+                        var label = string.IsNullOrWhiteSpace(cert.Subject) ? cert.Path : $"{cert.Subject} ({cert.Path})";
+                        result.Add(Condition(
+                            "discovered-tls-expiring",
+                            $"{run.ServerId:N}:{cert.Path}",
+                            daysRemaining < 0 ? AlertSeverity.High : AlertSeverity.Medium,
+                            run.ServerId,
+                            label,
+                            daysRemaining < 0
+                                ? $"Discovered TLS certificate expired {-daysRemaining} day(s) ago"
+                                : $"Discovered TLS certificate expires in {daysRemaining} day(s)",
+                            $"Certificate {cert.Path} (issuer {cert.Issuer}) expires at {cert.NotAfterUtc:yyyy-MM-dd HH:mm} UTC."));
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                }
+            }
+
+            foreach (var failedTlsServer in tlsRuns.Select(run => run.ServerId).Distinct().Where(id => !tlsSucceededServers.Contains(id)))
+            {
+                heldScopes.Add(new HeldRuleScope(failedTlsServer, "discovered-tls-expiring"));
             }
         }
 

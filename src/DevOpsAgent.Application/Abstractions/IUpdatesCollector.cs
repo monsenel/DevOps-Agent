@@ -11,4 +11,8 @@ public interface IUpdatesCollector
 {
     /// <param name="cacheOnly">Read-only group: read cached package lists only, never refresh them (D-027).</param>
     Task<CollectedUpdateResult> CollectAsync(Server server, bool cacheOnly, CancellationToken cancellationToken);
+
+    /// <summary>Runs a read-only dry-run simulation for the given packages without altering installed packages.</summary>
+    Task<UpdateSimulationResult> SimulateAsync(Server server, IReadOnlyList<string> packages, CancellationToken cancellationToken) =>
+        Task.FromResult(new UpdateSimulationResult(false, string.Empty, "Dry-run simulation is not implemented."));
 }

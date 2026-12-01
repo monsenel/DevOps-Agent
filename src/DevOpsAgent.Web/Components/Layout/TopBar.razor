@@ -2,11 +2,21 @@
 @inject IJSRuntime JavaScript
 @inject DiscoveryTriggerState DiscoveryTrigger
 @inject DevOpsAgent.Application.Discovery.IDiscoveryCoordinator DiscoveryCoordinator
+@inject DevOpsAgent.Application.Monitoring.MonitoringControlState MonitoringControl
+@inject DevOpsAgent.Application.Abstractions.IAppSettingRepository AppSettings
 @implements IDisposable
 
 <header class="top-bar">
     <h1>@PageTitle</h1>
     <div class="top-bar-spacer"></div>
+    <button type="button"
+            class="watchdog-pill @WatchdogPillClass"
+            @onclick="ToggleWatchingAsync"
+            aria-pressed="@MonitoringControl.IsPaused"
+            title="@WatchdogTooltip">
+        <span class="watchdog-dot" aria-hidden="true"></span>
+        <span>@WatchdogLabel</span>
+    </button>
     <GlobalSearch />
     @* T8.3: icon only; the label says what a press does, the tooltip repeats it. Moon in the light theme, sun in the dark. *@
     <button class="ui-button secondary icon-button theme-toggle" type="button" @onclick="ToggleTheme"
@@ -47,6 +57,7 @@
         Navigation.LocationChanged += OnLocationChanged;
         DiscoveryTrigger.Changed += OnDiscoveryChanged;
         DiscoveryCoordinator.StateChanged += OnDiscoveryChanged;
+        MonitoringControl.Changed += OnMonitoringChanged;
     }
 
     // The path only: a query (search deep links such as /topology?node=…) does not change the title.
@@ -88,6 +99,31 @@
 
     private void OnDiscoveryChanged() => _ = InvokeAsync(StateHasChanged);
 
+    private void OnMonitoringChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private string WatchdogLabel => MonitoringControl.IsPaused
+        ? "Paused"
+        : MonitoringControl.VpnOutageDetected
+            ? "VPN offline"
+            : "Watching";
+
+    private string WatchdogPillClass => MonitoringControl.IsPaused
+        ? "paused"
+        : MonitoringControl.VpnOutageDetected
+            ? "vpn-offline"
+            : "active";
+
+    private string WatchdogTooltip => MonitoringControl.IsPaused
+        ? "Background SSH polling and alert scans are paused. Click to resume watching."
+        : MonitoringControl.VpnOutageDetected
+            ? "All servers stopped responding at once (VPN/local link likely down). Outage alerts are held. Click to pause polling."
+            : "Background SSH polling and alert watching are active. Click to pause (useful when VPN is off).";
+
+    private async Task ToggleWatchingAsync()
+    {
+        await MonitoringControl.SetPausedAsync(!MonitoringControl.IsPaused, AppSettings, CancellationToken.None);
+    }
+
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args) =>
         _ = InvokeAsync(StateHasChanged);
 
@@ -96,5 +132,6 @@
         Navigation.LocationChanged -= OnLocationChanged;
         DiscoveryTrigger.Changed -= OnDiscoveryChanged;
         DiscoveryCoordinator.StateChanged -= OnDiscoveryChanged;
+        MonitoringControl.Changed -= OnMonitoringChanged;
     }
 }

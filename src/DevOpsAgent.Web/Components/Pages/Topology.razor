@@ -353,6 +353,11 @@
                                                 {
                                                     <span class="ui-badge @(container.HealthStatus == "healthy" ? "soft" : "warn")">@container.HealthStatus</span>
                                                 }
+                                                <button type="button" class="ui-button secondary topology-mini-btn"
+                                                        disabled="@_vmLogLoading"
+                                                        @onclick='() => LoadServiceLogsAsync(vmSvc.ServerId, "docker", container.Name)'>
+                                                    Logs
+                                                </button>
                                             </div>
                                         </div>
                                         <span class="mono muted vm-service-meta">@container.Image</span>
@@ -412,6 +417,11 @@
                                                 {
                                                     <span class="ui-badge warn">Listening</span>
                                                 }
+                                                <button type="button" class="ui-button secondary topology-mini-btn"
+                                                        disabled="@_vmLogLoading"
+                                                        @onclick='() => LoadServiceLogsAsync(vmSvc.ServerId, "systemd", unit.Name)'>
+                                                    Logs
+                                                </button>
                                             </div>
                                         </div>
                                         <span class="muted vm-service-meta">
@@ -424,6 +434,46 @@
                                     </li>
                                 }
                             </ul>
+                        }
+
+                        @if (_vmLogLoading || _vmLogs is not null)
+                        {
+                            <div class="vm-log-viewer">
+                                <div class="vm-log-header">
+                                    <div>
+                                        <strong>Live logs · @(_vmLogs?.Target ?? _vmLogTarget)</strong>
+                                        @if (_vmLogs is { } logs)
+                                        {
+                                            <span class="muted"> · @logs.CapturedAtUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                        }
+                                    </div>
+                                    <div class="vm-log-actions">
+                                        @if (_vmLogs is { } loaded)
+                                        {
+                                            <button type="button" class="ui-button secondary topology-mini-btn" disabled="@_vmLogLoading"
+                                                    @onclick="() => LoadServiceLogsAsync(vmSvc.ServerId, loaded.Kind, loaded.Target)">
+                                                @(_vmLogLoading ? "Loading…" : "Refresh")
+                                            </button>
+                                        }
+                                        <button type="button" class="ui-button secondary topology-mini-btn" @onclick="() => _vmLogs = null">Close</button>
+                                    </div>
+                                </div>
+                                @if (_vmLogLoading && _vmLogs is null)
+                                {
+                                    <p class="muted">Fetching recent log lines over SSH…</p>
+                                }
+                                else if (_vmLogs is { } tail)
+                                {
+                                    @if (!string.IsNullOrWhiteSpace(tail.Error))
+                                    {
+                                        <div class="alert-message error" role="alert">@tail.Error</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(tail.Content))
+                                    {
+                                        <pre class="vm-log-pre mono">@tail.Content</pre>
+                                    }
+                                }
+                            </div>
                         }
                     }
                     else if (_vmSnapshot is { } vmPorts && _inspectorTab == InspectorTab.Ports)
@@ -594,6 +644,9 @@
     private bool _fullscreen;
     private InspectorTab _inspectorTab = InspectorTab.Overview;
     private VmInspectorSnapshot? _vmSnapshot;
+    private ServiceLogTailResult? _vmLogs;
+    private string? _vmLogTarget;
+    private bool _vmLogLoading;
     private bool _vmLoading;
     private bool _vmRefreshing;
     private string? _vmError;
@@ -1262,6 +1315,8 @@
         if (!TryResolveServerId(entity, out var serverId))
         {
             _vmSnapshot = null;
+            _vmLogs = null;
+            _vmLogTarget = null;
             if (_inspectorTab is not InspectorTab.Network and not InspectorTab.Index)
             {
                 _inspectorTab = InspectorTab.Network;
@@ -1310,6 +1365,25 @@
         finally
         {
             _vmRefreshing = false;
+        }
+    }
+
+    private async Task LoadServiceLogsAsync(Guid serverId, string kind, string target)
+    {
+        if (_vmLogLoading) return;
+        _vmLogLoading = true;
+        _vmLogTarget = target;
+        try
+        {
+            _vmLogs = await VmInspector.TailLogsAsync(serverId, kind, target, 80, _disposeCts.Token);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _vmLogs = new ServiceLogTailResult(false, target, kind, string.Empty, DateTimeOffset.UtcNow, exception.Message);
+        }
+        finally
+        {
+            _vmLogLoading = false;
         }
     }
 

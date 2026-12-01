@@ -1,5 +1,6 @@
 using DevOpsAgent.Application.Abstractions;
 using DevOpsAgent.Application.Discovery;
+using DevOpsAgent.Application.Monitoring;
 
 namespace DevOpsAgent.Web.Hosted;
 
@@ -8,7 +9,8 @@ public sealed class DiscoveryScheduler(
     IDiscoveryCoordinator discoveryCoordinator,
     TimeProvider timeProvider,
     IHostApplicationLifetime lifetime,
-    ILogger<DiscoveryScheduler> logger) : BackgroundService
+    ILogger<DiscoveryScheduler> logger,
+    MonitoringControlState? monitoringControl = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken serviceStopping)
     {
@@ -41,6 +43,7 @@ public sealed class DiscoveryScheduler(
         while (!stoppingToken.IsCancellationRequested)
         {
             await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken);
+            if (monitoringControl?.IsPaused == true) continue;
             try
             {
                 using var scope = scopeFactory.CreateScope();
