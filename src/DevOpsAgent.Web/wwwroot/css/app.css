@@ -3122,14 +3122,40 @@ p {
     white-space: nowrap;
 }
 
+.alerts-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--dva-gap);
+    min-width: 0;
+}
+
+.alerts-workspace.has-selection {
+    grid-template-columns: minmax(0, 1.35fr) minmax(320px, 420px);
+}
+
 .alerts-page-card,
 .alert-detail-card {
     min-width: 0;
 }
 
+.alert-detail-card {
+    position: sticky;
+    top: var(--dva-gap);
+    align-self: start;
+    max-height: calc(100vh - (2 * var(--dva-page-pad)));
+    overflow-y: auto;
+}
+
 .alert-filters {
     width: fit-content;
+    max-width: 100%;
+    flex-wrap: wrap;
     margin-bottom: 18px;
+}
+
+.alert-filters button {
+    min-height: var(--dva-control-h);
 }
 
 .alert-list {
@@ -3150,6 +3176,7 @@ p {
 .alert-row-select {
     display: flex;
     width: 100%;
+    min-height: var(--dva-control-h);
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
@@ -3172,8 +3199,36 @@ p {
     overflow-wrap: anywhere;
 }
 
+.alert-detail-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.alert-detail-heading {
+    min-width: 0;
+}
+
 .alert-detail-card h2 {
     margin: 4px 0 8px;
+    overflow-wrap: anywhere;
+}
+
+.alert-detail-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.alert-detail-target,
+.alert-detail-body {
+    overflow-wrap: anywhere;
+}
+
+.alert-detail-body {
+    margin-top: 8px;
 }
 
 .alert-detail-meta {
@@ -3190,6 +3245,25 @@ p {
 .alert-detail-meta dd {
     margin: 0;
     font-family: "JetBrains Mono", monospace;
+}
+
+.alert-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+@media (max-width: 1023px) {
+    .alerts-workspace.has-selection {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .alert-detail-card {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+    }
 }
 
 .health-suggestions {

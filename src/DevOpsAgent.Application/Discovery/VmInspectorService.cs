@@ -619,6 +619,13 @@ public sealed class VmInspectorService(
         return await liveProbe.TailLogsAsync(server, kind, target, lines, cancellationToken);
     }
 
+    public async Task<DiskBreakdownResult> FetchDiskBreakdownAsync(Guid serverId, CancellationToken cancellationToken = default)
+    {
+        var server = await servers.GetAsync(serverId, cancellationToken)
+            ?? throw new KeyNotFoundException("The selected server no longer exists.");
+        return await liveProbe.FetchDiskBreakdownAsync(server, cancellationToken);
+    }
+
     private static T? DeserializeRun<T>(CollectorRun? run) where T : class
     {
         if (run?.ResultJson is not { Length: > 0 } json)

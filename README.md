@@ -68,9 +68,11 @@ Requirements: Docker Engine with the Compose v2 plugin. To manage servers, also 
    docker compose up --build -d
    ```
 
-4. Open [http://localhost:8080](http://localhost:8080) and sign in with the configured admin credentials. Add a server group and server, choose the SSH identity, test the connection, and run discovery from **Topology**.
+4. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and sign in with the configured admin credentials. Add a server group and server, choose the SSH identity, test the connection, and run discovery from **Topology**.
 
-The SQLite database and data-protection keys are stored under `./data`. The `./keys` directory is mounted read-only into the app container at `/keys`. Back up `./data` securely; protect the SSH keys and `.env` as secrets.
+The SQLite database and data-protection keys are stored under `./data`. The `./keys` directory is mounted read-only into the app container at `/keys`. Back up `./data/devops-agent.db` and `./data/keys` together; protect the SSH keys and `.env` as secrets.
+
+For running DevOps Agent permanently on a personal workstation over a VPN (loopback binding, `Watching / Paused`, `VPN outage guard`, `Trusted operator & VPN ranges`, and pairing with an external 24/7 uptime check or the optional `--profile uptime` service), see [docs/PERSONAL-VPN-SETUP.md](docs/PERSONAL-VPN-SETUP.md).
 
 ### Optional local Ollama service
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using DevOpsAgent.Application.Abstractions;
 using DevOpsAgent.Application.Chat;
 using DevOpsAgent.Application.Discovery;
@@ -11,6 +12,13 @@ public sealed class LiveVmProbe(
     TimeProvider timeProvider) : ILiveVmProbe
 {
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(15);
+
+    public const string DiskBreakdownCommand =
+        "printf '=== Filesystems (df -hP) ===\\n'; df -hP 2>&1; df_rc=$?; "
+        + "if command -v docker >/dev/null 2>&1; then "
+        + "printf '\\n=== Docker disk usage (docker system df) ===\\n'; docker system df 2>&1 || true; "
+        + "printf '\\n=== Container sizes (docker ps -s) ===\\n'; docker ps -s --format '{{.Names}}\\t{{.Size}}' 2>&1 || true; "
+        + "fi; exit $df_rc";
 
     public async Task<LiveVmProbeResult> ProbeAsync(Server server, CancellationToken cancellationToken)
     {
@@ -95,14 +103,30 @@ public sealed class LiveVmProbe(
         };
 
         var result = await sshRunner.RunAsync(server.Id, command, new SshRunOptions(CommandTimeout), cancellationToken);
+        var redacted = RedactCombinedOutput(result);
+        return result.ExitCode == 0
+            ? new ServiceLogTailResult(true, trimmed, kind, redacted.Length == 0 ? "(no log lines returned)" : redacted, timeProvider.GetUtcNow())
+            : new ServiceLogTailResult(false, trimmed, kind, redacted, timeProvider.GetUtcNow(), $"Log command exited with code {result.ExitCode}.");
+    }
+
+    public async Task<DiskBreakdownResult> FetchDiskBreakdownAsync(Server server, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        var result = await sshRunner.RunAsync(server.Id, DiskBreakdownCommand, new SshRunOptions(CommandTimeout), cancellationToken);
+        var redacted = RedactCombinedOutput(result);
+        return result.ExitCode == 0
+            ? new DiskBreakdownResult(true, redacted.Length == 0 ? "(no disk output returned)" : redacted, timeProvider.GetUtcNow())
+            : new DiskBreakdownResult(false, redacted, timeProvider.GetUtcNow(),
+                $"Disk breakdown command exited with code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}.");
+    }
+
+    private static string RedactCombinedOutput(RemoteCommandResult result)
+    {
         var combined = string.IsNullOrWhiteSpace(result.StandardError)
             ? result.StandardOutput
             : string.IsNullOrWhiteSpace(result.StandardOutput)
                 ? result.StandardError
                 : $"{result.StandardOutput.TrimEnd()}\n{result.StandardError}";
-        var redacted = ChatContentRedactor.Redact(combined.TrimEnd());
-        return result.ExitCode == 0
-            ? new ServiceLogTailResult(true, trimmed, kind, redacted.Length == 0 ? "(no log lines returned)" : redacted, timeProvider.GetUtcNow())
-            : new ServiceLogTailResult(false, trimmed, kind, redacted, timeProvider.GetUtcNow(), $"Log command exited with code {result.ExitCode}.");
+        return ChatContentRedactor.Redact(combined.TrimEnd());
     }
 }

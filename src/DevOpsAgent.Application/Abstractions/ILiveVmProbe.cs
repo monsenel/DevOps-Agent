@@ -19,10 +19,19 @@ public sealed record ServiceLogTailResult(
     DateTimeOffset CapturedAtUtc,
     string? Error = null);
 
+public sealed record DiskBreakdownResult(
+    bool Succeeded,
+    string Content,
+    DateTimeOffset CapturedAtUtc,
+    string? Error = null);
+
 public interface ILiveVmProbe
 {
     Task<LiveVmProbeResult> ProbeAsync(Server server, CancellationToken cancellationToken);
 
     Task<ServiceLogTailResult> TailLogsAsync(Server server, string kind, string target, int lines, CancellationToken cancellationToken) =>
         Task.FromResult(new ServiceLogTailResult(false, target, kind, string.Empty, DateTimeOffset.UtcNow, "Live log tailing is not implemented."));
+
+    Task<DiskBreakdownResult> FetchDiskBreakdownAsync(Server server, CancellationToken cancellationToken) =>
+        Task.FromResult(new DiskBreakdownResult(false, string.Empty, DateTimeOffset.UtcNow, "Disk breakdown is not implemented."));
 }

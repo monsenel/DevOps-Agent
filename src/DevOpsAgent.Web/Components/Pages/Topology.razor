@@ -319,8 +319,50 @@
 
                         <div class="vm-quick-links">
                             <a class="ui-button secondary" href="/servers/@vm.ServerId">Server detail</a>
+                            <button type="button" class="ui-button secondary" disabled="@_vmDiskLoading"
+                                    aria-expanded="@_vmDiskExpanded"
+                                    @onclick="() => ToggleDiskBreakdownAsync(vm.ServerId)">
+                                @(_vmDiskLoading ? "Loading disk…" : _vmDiskExpanded ? "Hide disk & Docker usage" : "Disk & Docker usage")
+                            </button>
                             <a class="ui-button primary" href="@BuildAskAgentUrl(vm)">Ask agent about VM</a>
                         </div>
+
+                        @if (_vmDiskExpanded || _vmDiskLoading)
+                        {
+                            <section class="vm-log-viewer" aria-label="Disk and Docker usage breakdown" aria-live="polite">
+                                <div class="vm-log-header">
+                                    <div>
+                                        <strong>Disk &amp; Docker usage</strong>
+                                        @if (_vmDiskBreakdown is { } diskResult)
+                                        {
+                                            <span class="muted"> · @diskResult.CapturedAtUtc.ToLocalTime().ToString("HH:mm:ss")</span>
+                                        }
+                                    </div>
+                                    <div class="vm-log-actions">
+                                        <button type="button" class="ui-button secondary topology-mini-btn" disabled="@_vmDiskLoading"
+                                                @onclick="() => LoadDiskBreakdownAsync(vm.ServerId)">
+                                            @(_vmDiskLoading ? "Loading…" : "Refresh")
+                                        </button>
+                                        <button type="button" class="ui-button secondary topology-mini-btn" @onclick="CloseDiskBreakdown">Close</button>
+                                    </div>
+                                </div>
+                                @if (_vmDiskLoading && _vmDiskBreakdown is null)
+                                {
+                                    <p class="muted">Inspecting filesystems and Docker disk usage over SSH…</p>
+                                }
+                                else if (_vmDiskBreakdown is { } disk)
+                                {
+                                    @if (!string.IsNullOrWhiteSpace(disk.Error))
+                                    {
+                                        <div class="alert-message error" role="alert">@disk.Error</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(disk.Content))
+                                    {
+                                        <pre class="vm-log-pre mono">@disk.Content</pre>
+                                    }
+                                }
+                            </section>
+                        }
 
                         @if (_selected is JsonElement sel)
                         {
@@ -647,6 +689,9 @@
     private ServiceLogTailResult? _vmLogs;
     private string? _vmLogTarget;
     private bool _vmLogLoading;
+    private DiskBreakdownResult? _vmDiskBreakdown;
+    private bool _vmDiskExpanded;
+    private bool _vmDiskLoading;
     private bool _vmLoading;
     private bool _vmRefreshing;
     private string? _vmError;
@@ -1317,6 +1362,8 @@
             _vmSnapshot = null;
             _vmLogs = null;
             _vmLogTarget = null;
+            _vmDiskBreakdown = null;
+            _vmDiskExpanded = false;
             if (_inspectorTab is not InspectorTab.Network and not InspectorTab.Index)
             {
                 _inspectorTab = InspectorTab.Network;
@@ -1333,6 +1380,11 @@
         {
             return;
         }
+
+        _vmLogs = null;
+        _vmLogTarget = null;
+        _vmDiskBreakdown = null;
+        _vmDiskExpanded = false;
 
         _vmLoading = true;
         try
@@ -1384,6 +1436,42 @@
         finally
         {
             _vmLogLoading = false;
+        }
+    }
+
+    private async Task ToggleDiskBreakdownAsync(Guid serverId)
+    {
+        if (_vmDiskExpanded)
+        {
+            CloseDiskBreakdown();
+            return;
+        }
+
+        _vmDiskExpanded = true;
+        if (_vmDiskBreakdown is null)
+        {
+            await LoadDiskBreakdownAsync(serverId);
+        }
+    }
+
+    private void CloseDiskBreakdown() => _vmDiskExpanded = false;
+
+    private async Task LoadDiskBreakdownAsync(Guid serverId)
+    {
+        if (_vmDiskLoading) return;
+        _vmDiskLoading = true;
+        _vmDiskExpanded = true;
+        try
+        {
+            _vmDiskBreakdown = await VmInspector.FetchDiskBreakdownAsync(serverId, _disposeCts.Token);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _vmDiskBreakdown = new DiskBreakdownResult(false, string.Empty, DateTimeOffset.UtcNow, exception.Message);
+        }
+        finally
+        {
+            _vmDiskLoading = false;
         }
     }
 
@@ -1758,6 +1846,10 @@
             _vmSnapshot = null;
             _selectedListeners = [];
             _selectedEvidence = [];
+            _vmLogs = null;
+            _vmLogTarget = null;
+            _vmDiskBreakdown = null;
+            _vmDiskExpanded = false;
             _detailsOpen = false;
         }
         else

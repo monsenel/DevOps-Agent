@@ -39,6 +39,9 @@ public sealed class AlertSignalSource(
     /// <summary>Alert rule raised when every server drops simultaneously, indicating a local VPN or network outage.</summary>
     public const string VpnOutageRule = "local-vpn-outage";
 
+    /// <summary>Early warning alert rule when disk usage reaches 80% before hitting the 90% High threshold.</summary>
+    public const string DiskWarningRule = "threshold-disk-warning";
+
     private readonly MonitoringCycleOptions _cycle = cycleOptions ?? new MonitoringCycleOptions();
 
     public async Task<IReadOnlyList<AlertCondition>> GetActiveConditionsAsync(CancellationToken cancellationToken) =>
@@ -206,7 +209,16 @@ public sealed class AlertSignalSource(
             if (latest.Count > 0 && now - latest.Max(item => item.AtUtc) <= ContainerRestartMonitor.MaxSampleAge)
             {
                 var recent = await metrics.GetRecentAsync(server.Id, now - TimeSpan.FromMinutes(5) - SustainedThreshold.LookbackSlack, cancellationToken);
-                AddThreshold(recent, "disk_percent", "disk", 90, TimeSpan.Zero, AlertSeverity.High, "Disk usage is at least 90%", result, server.Id, server.Name);
+                if (SustainedThreshold.IsBreached(recent, "disk_percent", 90, TimeSpan.Zero, strict: false, out var highDiskValue))
+                {
+                    result.Add(Condition("threshold-disk", server.Id.ToString("N"), AlertSeverity.High, server.Id, server.Name,
+                        $"{server.Name}: Disk usage is at least 90%", $"Latest disk_percent value is {highDiskValue:0.0}."));
+                }
+                else if (SustainedThreshold.IsBreached(recent, "disk_percent", 80, TimeSpan.Zero, strict: false, out var warnDiskValue))
+                {
+                    result.Add(Condition(DiskWarningRule, server.Id.ToString("N"), AlertSeverity.Medium, server.Id, server.Name,
+                        $"{server.Name}: Disk usage is at least 80%", $"Latest disk_percent value is {warnDiskValue:0.0}."));
+                }
                 AddThreshold(recent, "memory_percent", "memory", 90, TimeSpan.FromMinutes(5), AlertSeverity.High, "Memory usage has stayed at least 90% for 5 minutes", result, server.Id, server.Name);
                 var cpuCores = latest.FirstOrDefault(item => item.Metric == "cpu_cores")?.Value;
                 if (cpuCores is > 0)
@@ -218,6 +230,7 @@ public sealed class AlertSignalSource(
             else
             {
                 heldScopes.Add(new HeldRuleScope(server.Id, "threshold-disk"));
+                heldScopes.Add(new HeldRuleScope(server.Id, DiskWarningRule));
                 heldScopes.Add(new HeldRuleScope(server.Id, "threshold-memory"));
                 heldScopes.Add(new HeldRuleScope(server.Id, "threshold-load"));
                 if (anomalyBaselines is not null)
