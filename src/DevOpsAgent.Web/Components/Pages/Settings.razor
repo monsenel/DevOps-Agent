@@ -12,6 +12,7 @@
 @inject NotificationService Notifications
 @inject DailyDigestService DailyDigest
 @inject ToolCallLimitService ToolLimits
+@inject IServerRepository ServerInventory
 @inject IJSRuntime JavaScript
 
 <PageTitle>Settings · DevOps Agent</PageTitle>
@@ -29,230 +30,288 @@
 
     @if (_section == "Execution modes")
     {
-        <section class="ui-card execution-modes-card" aria-labelledby="execution-modes-title">
-            <header class="ui-card-header"><h2 id="execution-modes-title">Execution modes</h2></header>
-            <p class="muted">Choose how tool calls are handled for each server group. Shell commands always wait for approval.</p>
-            @if (_executionUnreadable)
-            {
-                <div class="settings-message error" role="alert">The stored execution policies could not be read, so every group is treated as read-only. Saving a group rewrites the setting: that group gets your choice and all other groups stay read-only until you save them.</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_executionError))
-            {
-                <div class="settings-message error" role="alert">@_executionError</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_executionMessage))
-            {
-                <div class="settings-message success" role="status">@_executionMessage</div>
-            }
-            @if (_executionPolicies.Count == 0)
-            {
-                <p class="empty-state-copy">Add a server to see its group execution settings.</p>
-            }
-            @foreach (var policy in _executionPolicies)
-            {
-                <section class="execution-group" aria-labelledby="execution-group-@policy.Group">
-                    <div class="execution-group-heading">
-                        <h3 id="execution-group-@policy.Group">@policy.Group</h3>
-                        <div class="select-field">
-                            <label for="execution-mode-@policy.Group">Mode</label>
-                            <select id="execution-mode-@policy.Group" value="@policy.Mode"
-                                    @onchange="args => UpdateExecutionModeForGroup(policy, args)">
-                                <option value="ReadOnly">Read-only</option>
-                                <option value="Confirm">Confirm each change</option>
-                            </select>
-                        </div>
-                    </div>
-                    <button class="ui-button primary" type="button" disabled="@_savingExecutionGroup"
-                            @onclick="() => SaveExecutionPolicyAsync(policy)">
-                        @(_savingExecutionGroup ? "Saving…" : "Save group policy")
-                    </button>
-                </section>
-            }
-        </section>
+        <div class="settings-bento-2">
+            <section class="ui-card settings-card execution-modes-card" aria-labelledby="execution-modes-title">
+                <header class="ui-card-header"><h2 id="execution-modes-title">Execution modes</h2></header>
+                <p class="muted">Choose how tool calls are handled for each server group. Shell commands always wait for approval.</p>
+                @if (_executionUnreadable)
+                {
+                    <div class="settings-message error" role="alert">The stored execution policies could not be read, so every group is treated as read-only. Saving a group rewrites the setting: that group gets your choice and all other groups stay read-only until you save them.</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_executionError))
+                {
+                    <div class="settings-message error" role="alert">@_executionError</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_executionMessage))
+                {
+                    <div class="settings-message success" role="status">@_executionMessage</div>
+                }
+                @if (_executionPolicies.Count == 0)
+                {
+                    <p class="empty-state-copy">Add a server to see its group execution settings.</p>
+                }
+                <div class="execution-groups-list">
+                    @foreach (var policy in _executionPolicies)
+                    {
+                        <section class="execution-group" aria-labelledby="execution-group-@policy.Group">
+                            <div class="execution-group-heading">
+                                <h3 id="execution-group-@policy.Group">@policy.Group</h3>
+                                <div class="select-field">
+                                    <label for="execution-mode-@policy.Group">Mode</label>
+                                    <select id="execution-mode-@policy.Group" value="@policy.Mode"
+                                            @onchange="args => UpdateExecutionModeForGroup(policy, args)">
+                                        <option value="ReadOnly">Read-only</option>
+                                        <option value="Confirm">Confirm each change</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="settings-card-actions">
+                                <button class="ui-button primary" type="button" disabled="@_savingExecutionGroup"
+                                        @onclick="() => SaveExecutionPolicyAsync(policy)">
+                                    @(_savingExecutionGroup ? "Saving…" : "Save group policy")
+                                </button>
+                            </div>
+                        </section>
+                    }
+                </div>
+            </section>
 
-        <section class="ui-card execution-modes-card" aria-labelledby="trusted-cidrs-title">
-            <header class="ui-card-header"><h2 id="trusted-cidrs-title">Trusted operator &amp; VPN ranges</h2></header>
-            <p class="muted">Protect your VPN gateway IPs or private VPN subnets so <span class="mono">block_ip</span> can never lock you out.</p>
-            @if (!string.IsNullOrWhiteSpace(_trustedCidrsError))
-            {
-                <div class="settings-message error" role="alert">@_trustedCidrsError</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_trustedCidrsMessage))
-            {
-                <div class="settings-message success" role="status">@_trustedCidrsMessage</div>
-            }
-            <div class="field">
-                <label for="trusted-cidrs-input">Trusted IPs / CIDRs (one per line or comma-separated)</label>
-                <textarea id="trusted-cidrs-input" class="mono" rows="4" @bind="_trustedCidrsInput"
-                          placeholder="10.8.0.0/24&#10;203.0.113.10"></textarea>
-                <span class="field-helper">Checked on every <span class="mono">block_ip</span> proposal and approval alongside active operator sessions.</span>
-            </div>
-            <button class="ui-button primary" type="button" disabled="@_savingTrustedCidrs" @onclick="SaveTrustedCidrsAsync">
-                @(_savingTrustedCidrs ? "Saving…" : "Save trusted ranges")
-            </button>
-        </section>
+            <section class="ui-card settings-card execution-modes-card" aria-labelledby="trusted-cidrs-title">
+                <header class="ui-card-header"><h2 id="trusted-cidrs-title">Trusted operator &amp; VPN ranges</h2></header>
+                <p class="muted">Protect your VPN gateway IPs or private VPN subnets so <span class="mono">block_ip</span> can never lock you out.</p>
+                @if (!string.IsNullOrWhiteSpace(_trustedCidrsError))
+                {
+                    <div class="settings-message error" role="alert">@_trustedCidrsError</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_trustedCidrsMessage))
+                {
+                    <div class="settings-message success" role="status">@_trustedCidrsMessage</div>
+                }
+                <div class="field">
+                    <label for="trusted-cidrs-input">Trusted IPs / CIDRs (one per line or comma-separated)</label>
+                    <textarea id="trusted-cidrs-input" class="mono" rows="5" @bind="_trustedCidrsInput"
+                              placeholder="10.8.0.0/24&#10;203.0.113.10"></textarea>
+                    <span class="field-helper">Checked on every <span class="mono">block_ip</span> proposal and approval alongside active operator sessions.</span>
+                </div>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button primary" type="button" disabled="@_savingTrustedCidrs" @onclick="SaveTrustedCidrsAsync">
+                        @(_savingTrustedCidrs ? "Saving…" : "Save trusted ranges")
+                    </button>
+                </div>
+            </section>
+        </div>
     }
     else if (_section == "Discovery")
     {
-        <section class="ui-card discovery-settings-card" aria-labelledby="discovery-settings-title">
-            <header class="ui-card-header"><h2 id="discovery-settings-title">Scheduled discovery</h2></header>
-            <p class="muted">Discover all inventoried servers automatically and compare each snapshot for drift.</p>
-            @if (!string.IsNullOrWhiteSpace(_discoveryMessage))
-            {
-                <div class="settings-message success" role="status">@_discoveryMessage</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_discoveryError))
-            {
-                <div class="settings-message error" role="alert">@_discoveryError</div>
-            }
-            <div class="field discovery-interval-field">
-                <label for="discovery-interval">Run discovery every</label>
-                <div class="discovery-interval-input">
-                    <input id="discovery-interval" class="mono" type="number" min="@DiscoveryScheduleService.MinimumIntervalHours"
-                           max="@DiscoveryScheduleService.MaximumIntervalHours" value="@_discoveryIntervalHours" @oninput="UpdateDiscoveryInterval" />
-                    <span>hours</span>
+        <div class="settings-bento-2">
+            <section class="ui-card settings-card discovery-settings-card" aria-labelledby="discovery-settings-title">
+                <header class="ui-card-header"><h2 id="discovery-settings-title">Scheduled discovery</h2></header>
+                <p class="muted">Discover all inventoried servers automatically and compare each snapshot for drift.</p>
+                @if (!string.IsNullOrWhiteSpace(_discoveryMessage))
+                {
+                    <div class="settings-message success" role="status">@_discoveryMessage</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_discoveryError))
+                {
+                    <div class="settings-message error" role="alert">@_discoveryError</div>
+                }
+                <div class="field discovery-interval-field">
+                    <label for="discovery-interval">Run discovery every</label>
+                    <div class="discovery-interval-input">
+                        <input id="discovery-interval" class="mono" type="number" min="@DiscoveryScheduleService.MinimumIntervalHours"
+                               max="@DiscoveryScheduleService.MaximumIntervalHours" value="@_discoveryIntervalHours" @oninput="UpdateDiscoveryInterval" />
+                        <span>hours</span>
+                    </div>
+                    <span class="field-helper">Choose between 1 and 24 hours. The default is 6 hours.</span>
                 </div>
-                <span class="field-helper">Choose between 1 and 24 hours. The default is 6 hours.</span>
-            </div>
-            <button class="ui-button primary" type="button" disabled="@_savingDiscovery" @onclick="SaveDiscoveryIntervalAsync">
-                @(_savingDiscovery ? "Saving…" : "Save interval")
-            </button>
-        </section>
-
-        <section class="ui-card discovery-settings-card" aria-labelledby="update-schedule-title">
-            <h2 id="update-schedule-title">Scheduled update scans</h2>
-            <p class="muted">Check inventoried servers automatically for OS updates and alert when security updates are pending. Read-only groups remain cache-only.</p>
-            @if (!string.IsNullOrWhiteSpace(_updateScheduleMessage))
-            {
-                <div class="settings-message success" role="status">@_updateScheduleMessage</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_updateScheduleError))
-            {
-                <div class="settings-message error" role="alert">@_updateScheduleError</div>
-            }
-            <div class="field discovery-interval-field">
-                <label for="update-scan-interval">Scan for updates every</label>
-                <div class="discovery-interval-input">
-                    <input id="update-scan-interval" class="mono" type="number" min="@DevOpsAgent.Application.Updates.UpdateScheduleService.MinimumIntervalHours"
-                           max="@DevOpsAgent.Application.Updates.UpdateScheduleService.MaximumIntervalHours" value="@_updateScanIntervalHours" @oninput="UpdateScanIntervalChanged" />
-                    <span>hours (0 = disabled)</span>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button primary" type="button" disabled="@_savingDiscovery" @onclick="SaveDiscoveryIntervalAsync">
+                        @(_savingDiscovery ? "Saving…" : "Save interval")
+                    </button>
                 </div>
-                <span class="field-helper">Choose 0 to disable, or between 1 and 168 hours. Default is 24 hours.</span>
-            </div>
-            <button class="ui-button primary" type="button" disabled="@_savingUpdateSchedule" @onclick="SaveUpdateScanIntervalAsync">
-                @(_savingUpdateSchedule ? "Saving…" : "Save update schedule")
-            </button>
-        </section>
+            </section>
 
-        <section class="ui-card discovery-settings-card" aria-labelledby="vpn-watchdog-title">
+            <section class="ui-card settings-card discovery-settings-card" aria-labelledby="update-schedule-title">
+                <header class="ui-card-header"><h2 id="update-schedule-title">Scheduled update scans</h2></header>
+                <p class="muted">Check inventoried servers automatically for OS updates and alert when security updates are pending. Read-only groups remain cache-only.</p>
+                @if (!string.IsNullOrWhiteSpace(_updateScheduleMessage))
+                {
+                    <div class="settings-message success" role="status">@_updateScheduleMessage</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_updateScheduleError))
+                {
+                    <div class="settings-message error" role="alert">@_updateScheduleError</div>
+                }
+                <div class="field discovery-interval-field">
+                    <label for="update-scan-interval">Scan for updates every</label>
+                    <div class="discovery-interval-input">
+                        <input id="update-scan-interval" class="mono" type="number" min="@DevOpsAgent.Application.Updates.UpdateScheduleService.MinimumIntervalHours"
+                               max="@DevOpsAgent.Application.Updates.UpdateScheduleService.MaximumIntervalHours" value="@_updateScanIntervalHours" @oninput="UpdateScanIntervalChanged" />
+                        <span>hours (0 = disabled)</span>
+                    </div>
+                    <span class="field-helper">Choose 0 to disable, or between 1 and 168 hours. Default is 24 hours.</span>
+                </div>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button primary" type="button" disabled="@_savingUpdateSchedule" @onclick="SaveUpdateScanIntervalAsync">
+                        @(_savingUpdateSchedule ? "Saving…" : "Save update schedule")
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <section class="ui-card settings-card watchdog-settings-card" aria-labelledby="vpn-watchdog-title">
             <header class="ui-card-header"><h2 id="vpn-watchdog-title">Workstation &amp; VPN watchdog</h2></header>
             <p class="muted">Keep background monitoring quiet when your personal VPN is disconnected or you are on a limited connection.</p>
             @if (!string.IsNullOrWhiteSpace(_watchdogMessage))
             {
                 <div class="settings-message success" role="status">@_watchdogMessage</div>
             }
-            <SwitchRow Title="Pause background SSH watching" Helper="Skips automatic metrics, health checks, alert scans, and scheduled discovery/update scans until resumed"
-                       Value="@_monitoringPaused" ValueChanged="ToggleMonitoringPausedAsync" />
-            <SwitchRow Title="Suppress false outage storms when VPN drops" Helper="When all servers stop answering at once (2+ servers), hold server-unreachable alerts and open one local VPN notice instead"
-                       Value="@_vpnGuardEnabled" ValueChanged="ToggleVpnGuardAsync" />
+            <div class="watchdog-switches-grid">
+                <SwitchRow Title="Pause background SSH watching" Helper="Skips automatic metrics, health checks, alert scans, and scheduled discovery/update scans until resumed"
+                           Value="@_monitoringPaused" ValueChanged="ToggleMonitoringPausedAsync" />
+                <SwitchRow Title="Suppress false outage storms when VPN drops" Helper="When all servers stop answering at once (2+ servers), hold server-unreachable alerts and open one local VPN notice instead"
+                           Value="@_vpnGuardEnabled" ValueChanged="ToggleVpnGuardAsync" />
+            </div>
         </section>
     }
     else if (_section == "Notifications")
     {
-        <section class="ui-card notification-settings-card" aria-labelledby="notification-settings-title">
-            <header class="ui-card-header"><h2 id="notification-settings-title">Alert notifications</h2></header>
-            <p class="muted">Send a message when an alert opens or resolves. Provider tokens are encrypted at rest.</p>
-            @if (!string.IsNullOrWhiteSpace(_notificationError))
-            {
-                <div class="settings-message error" role="alert">@_notificationError</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_notificationMessage))
-            {
-                <div class="settings-message success" role="status">@_notificationMessage</div>
-            }
-            <fieldset class="notification-provider">
-                <legend>Telegram</legend>
-                <SwitchRow Title="Enable Telegram" Helper="Send alert changes to a Telegram chat" @bind-Value="_telegramEnabled" />
-                <div class="connection-form-grid">
-                    <div class="field">
-                        <label for="telegram-token">Bot token</label>
-                        <input id="telegram-token" type="password" autocomplete="new-password" @bind="_telegramToken" @bind:event="oninput"
-                               placeholder="@(_hasTelegramToken ? "Saved; blank keeps current token" : "Bot token")" />
-                        <span class="field-helper">@(_hasTelegramToken ? "A token is saved. Leave blank to keep it." : "Stored encrypted and never shown again.")</span>
-                    </div>
-                    <Field Id="telegram-chat-id" Label="Chat ID" @bind-Value="_telegramChatId" Mono="true" />
+        <div class="settings-bento-main-side">
+            <section class="ui-card settings-card notification-settings-card" aria-labelledby="notification-settings-title">
+                <header class="ui-card-header"><h2 id="notification-settings-title">Alert notifications</h2></header>
+                <p class="muted">Send a message when an alert opens or resolves. Provider tokens are encrypted at rest.</p>
+                @if (!string.IsNullOrWhiteSpace(_notificationError))
+                {
+                    <div class="settings-message error" role="alert">@_notificationError</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_notificationMessage))
+                {
+                    <div class="settings-message success" role="status">@_notificationMessage</div>
+                }
+                <div class="notification-providers-grid">
+                    <fieldset class="notification-provider">
+                        <legend>Telegram</legend>
+                        <SwitchRow Title="Enable Telegram" Helper="Send alert changes to a Telegram chat" @bind-Value="_telegramEnabled" />
+                        <div class="notification-provider-fields">
+                            <div class="field">
+                                <label for="telegram-token">Bot token</label>
+                                <input id="telegram-token" type="password" autocomplete="new-password" @bind="_telegramToken" @bind:event="oninput"
+                                       placeholder="@(_hasTelegramToken ? "Saved; blank keeps current token" : "Bot token")" />
+                                <span class="field-helper">@(_hasTelegramToken ? "A token is saved. Leave blank to keep it." : "Stored encrypted and never shown again.")</span>
+                            </div>
+                            <Field Id="telegram-chat-id" Label="Chat ID" @bind-Value="_telegramChatId" Mono="true" />
+                        </div>
+                    </fieldset>
+                    <fieldset class="notification-provider">
+                        <legend>ntfy</legend>
+                        <SwitchRow Title="Enable ntfy" Helper="Publish to a topic on ntfy or your self-hosted server" @bind-Value="_ntfyEnabled" />
+                        <div class="notification-provider-fields">
+                            <Field Id="ntfy-url" Label="Server URL" @bind-Value="_ntfyBaseUrl" Mono="true" />
+                            <div class="field">
+                                <label for="ntfy-topic">Topic</label>
+                                <input id="ntfy-topic" type="password" autocomplete="new-password" @bind="_ntfyTopic" @bind:event="oninput"
+                                       placeholder="@(_hasNtfyTopic ? "Saved; blank keeps current topic" : "Topic")" />
+                                <span class="field-helper">@(_hasNtfyTopic ? "A topic is saved. Leave blank to keep it." : "Anyone who knows the topic can read it; stored encrypted and never shown again.")</span>
+                            </div>
+                            <div class="field">
+                                <label for="ntfy-token">Access token (optional)</label>
+                                <input id="ntfy-token" type="password" autocomplete="new-password" @bind="_ntfyToken" @bind:event="oninput"
+                                       placeholder="@(_hasNtfyToken ? "Saved; blank keeps current token" : "Bearer token")" />
+                                <span class="field-helper">@(_hasNtfyToken ? "A token is saved. Leave blank to keep it." : "Stored encrypted and never shown again.")</span>
+                            </div>
+                        </div>
+                    </fieldset>
                 </div>
-            </fieldset>
-            <fieldset class="notification-provider">
-                <legend>ntfy</legend>
-                <SwitchRow Title="Enable ntfy" Helper="Publish to a topic on ntfy or your self-hosted server" @bind-Value="_ntfyEnabled" />
-                <div class="connection-form-grid">
-                    <Field Id="ntfy-url" Label="Server URL" @bind-Value="_ntfyBaseUrl" Mono="true" />
-                    <div class="field">
-                        <label for="ntfy-topic">Topic</label>
-                        <input id="ntfy-topic" type="password" autocomplete="new-password" @bind="_ntfyTopic" @bind:event="oninput"
-                               placeholder="@(_hasNtfyTopic ? "Saved; blank keeps current topic" : "Topic")" />
-                        <span class="field-helper">@(_hasNtfyTopic ? "A topic is saved. Leave blank to keep it." : "Anyone who knows the topic can read it; stored encrypted and never shown again.")</span>
+                <div class="notification-footer-bar">
+                    <div class="select-field notification-severity">
+                        <label for="notification-severity">Minimum severity</label>
+                        <select id="notification-severity" @bind="_minimumSeverity">
+                            <option value="Low">Low and above</option>
+                            <option value="Medium">Medium and above</option>
+                            <option value="High">High and above</option>
+                            <option value="Critical">Critical only</option>
+                        </select>
                     </div>
-                    <div class="field">
-                        <label for="ntfy-token">Access token (optional)</label>
-                        <input id="ntfy-token" type="password" autocomplete="new-password" @bind="_ntfyToken" @bind:event="oninput"
-                               placeholder="@(_hasNtfyToken ? "Saved; blank keeps current token" : "Bearer token")" />
-                        <span class="field-helper">@(_hasNtfyToken ? "A token is saved. Leave blank to keep it." : "Stored encrypted and never shown again.")</span>
+                    <div class="connection-actions">
+                        <Button Disabled="_savingNotifications || _testingNotifications" OnClick="SaveNotificationsAsync">@(_savingNotifications ? "Saving…" : "Save notifications")</Button>
+                        <Button Variant="secondary" Disabled="_savingNotifications || _testingNotifications" OnClick="TestNotificationsAsync">@(_testingNotifications ? "Sending…" : "Send test message")</Button>
                     </div>
                 </div>
-            </fieldset>
-            <div class="select-field notification-severity">
-                <label for="notification-severity">Minimum severity</label>
-                <select id="notification-severity" @bind="_minimumSeverity">
-                    <option value="Low">Low and above</option>
-                    <option value="Medium">Medium and above</option>
-                    <option value="High">High and above</option>
-                    <option value="Critical">Critical only</option>
-                </select>
-            </div>
-            <div class="connection-actions">
-                <Button Disabled="_savingNotifications || _testingNotifications" OnClick="SaveNotificationsAsync">@(_savingNotifications ? "Saving…" : "Save notifications")</Button>
-                <Button Variant="secondary" Disabled="_savingNotifications || _testingNotifications" OnClick="TestNotificationsAsync">@(_testingNotifications ? "Sending…" : "Send test message")</Button>
-            </div>
-        </section>
+            </section>
 
-        <section class="ui-card notification-settings-card" aria-labelledby="daily-digest-title">
-            <header class="ui-card-header"><h2 id="daily-digest-title">Daily digest</h2></header>
-            <p class="muted">Send a concise daily status summary (server counts, open alerts by severity, pending security updates, and 24h SSH security event count) via your enabled Telegram/ntfy channels. No secrets or host details leave the app.</p>
-            @if (!string.IsNullOrWhiteSpace(_digestError))
-            {
-                <div class="settings-message error" role="alert">@_digestError</div>
-            }
-            @if (!string.IsNullOrWhiteSpace(_digestMessage))
-            {
-                <div class="settings-message success" role="status">@_digestMessage</div>
-            }
-            <SwitchRow Title="Enable daily digest" Helper="Deliver once per UTC day at the configured hour" @bind-Value="_digestEnabled" />
-            <div class="field discovery-interval-field">
-                <label for="daily-digest-hour">Delivery hour (UTC)</label>
-                <div class="discovery-interval-input">
-                    <input id="daily-digest-hour" class="mono" type="number" min="@DailyDigestService.MinimumUtcHour"
-                           max="@DailyDigestService.MaximumUtcHour" value="@_digestUtcHour" @oninput="UpdateDigestHour" />
-                    <span>:00 UTC</span>
+            <section class="ui-card settings-card notification-digest-card" aria-labelledby="daily-digest-title">
+                <header class="ui-card-header"><h2 id="daily-digest-title">Daily digest</h2></header>
+                <p class="muted">Send a concise daily status summary (server counts, open alerts by severity, pending security updates, and 24h SSH security event count) via your enabled Telegram/ntfy channels. No secrets or host details leave the app.</p>
+                @if (!string.IsNullOrWhiteSpace(_digestError))
+                {
+                    <div class="settings-message error" role="alert">@_digestError</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_digestMessage))
+                {
+                    <div class="settings-message success" role="status">@_digestMessage</div>
+                }
+                <SwitchRow Title="Enable daily digest" Helper="Deliver once per UTC day at the configured hour" @bind-Value="_digestEnabled" />
+                <div class="field discovery-interval-field">
+                    <label for="daily-digest-hour">Delivery hour (UTC)</label>
+                    <div class="discovery-interval-input">
+                        <input id="daily-digest-hour" class="mono" type="number" min="@DailyDigestService.MinimumUtcHour"
+                               max="@DailyDigestService.MaximumUtcHour" value="@_digestUtcHour" @oninput="UpdateDigestHour" />
+                        <span>:00 UTC</span>
+                    </div>
+                    <span class="field-helper">
+                        Choose an hour from 0 to 23 UTC.
+                        @if (_digestLastSentAtUtc is { } lastSent)
+                        {
+                            <span> Last sent @lastSent.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC.</span>
+                        }
+                    </span>
                 </div>
-                <span class="field-helper">
-                    Choose an hour from 0 to 23 UTC.
-                    @if (_digestLastSentAtUtc is { } lastSent)
-                    {
-                        <span> Last sent @lastSent.ToUniversalTime().ToString("yyyy-MM-dd HH:mm") UTC.</span>
-                    }
-                </span>
-            </div>
-            <div class="connection-actions">
-                <Button Disabled="_savingDigest || _sendingDigest" OnClick="SaveDailyDigestAsync">@(_savingDigest ? "Saving…" : "Save daily digest")</Button>
-                <Button Variant="secondary" Disabled="_savingDigest || _sendingDigest" OnClick="SendDailyDigestNowAsync">@(_sendingDigest ? "Sending…" : "Send digest now")</Button>
-            </div>
-        </section>
+                <div class="connection-actions settings-card-actions-bottom">
+                    <Button Disabled="_savingDigest || _sendingDigest" OnClick="SaveDailyDigestAsync">@(_savingDigest ? "Saving…" : "Save daily digest")</Button>
+                    <Button Variant="secondary" Disabled="_savingDigest || _sendingDigest" OnClick="SendDailyDigestNowAsync">@(_sendingDigest ? "Sending…" : "Send digest now")</Button>
+                </div>
+            </section>
+        </div>
     }
-    else if (_section != "LLM connection")
+    else if (_section == "Servers and SSH")
     {
-        <PagePlaceholder Title="@_section" Description="This settings section will be available in a later task." />
+        <div class="settings-bento-2">
+            <section class="ui-card settings-card" aria-labelledby="ssh-inventory-title">
+                <header class="ui-card-header"><h2 id="ssh-inventory-title">Server inventory &amp; SSH keys</h2></header>
+                <p class="muted">Manage SSH hosts, jump hosts, private key files, sudo passwords, and per-server health checks from the Servers workspace.</p>
+                <div class="settings-stat-row">
+                    <div class="settings-stat-chip">
+                        <span class="micro-label">Servers</span>
+                        <strong>@_sshServerCount</strong>
+                    </div>
+                    <div class="settings-stat-chip">
+                        <span class="micro-label">Sudo-ready</span>
+                        <strong>@_sshSudoCount</strong>
+                    </div>
+                    <div class="settings-stat-chip">
+                        <span class="micro-label">Groups</span>
+                        <strong>@_sshGroupCount</strong>
+                    </div>
+                </div>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <a class="ui-button primary" href="/servers">Open Servers</a>
+                </div>
+            </section>
+
+            <section class="ui-card settings-card" aria-labelledby="ssh-security-title">
+                <header class="ui-card-header"><h2 id="ssh-security-title">Host-key &amp; access guardrails</h2></header>
+                <p class="muted">Host keys are verified on every SSH connection (TOFU + explicit review on change). Private keys stay mounted read-only and are never logged or sent to models.</p>
+                <ul class="settings-checklist">
+                    <li>Per-server host keys and sudoers helpers live on each server's detail page.</li>
+                    <li>Protect your VPN gateway IPs in <strong>Execution modes</strong> so <span class="mono">block_ip</span> cannot lock you out.</li>
+                    <li>Pause SSH polling or enable VPN outage suppression in <strong>Discovery</strong>.</li>
+                </ul>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button secondary" type="button" @onclick='() => SelectSection("Execution modes")'>Execution &amp; VPN ranges</button>
+                    <button class="ui-button secondary" type="button" @onclick='() => SelectSection("Discovery")'>VPN watchdog</button>
+                </div>
+            </section>
+        </div>
     }
     else
     {
@@ -373,8 +432,8 @@
             </section>
         </div>
 
-        <div class="settings-row llm-detail-row">
-            <section class="ui-card test-result-card @TestResultClass" aria-labelledby="test-result-heading">
+        <div class="settings-bento-2 llm-detail-grid">
+            <section class="ui-card settings-card test-result-card @TestResultClass" aria-labelledby="test-result-heading">
                 <header class="ui-card-header"><h2 id="test-result-heading">@TestResultTitle</h2></header>
                 @if (_selectedProvider?.LastTestSucceeded is null)
                 {
@@ -399,7 +458,7 @@
                 }
             </section>
 
-            <section class="ui-card task-routing-card" aria-labelledby="task-routing-heading">
+            <section class="ui-card settings-card task-routing-card" aria-labelledby="task-routing-heading">
                 <header class="ui-card-header"><h2 id="task-routing-heading">Task routing</h2></header>
                 <p class="muted">Choose optional providers for chat, quick summaries, and security audits. Leave unset to use the default provider.</p>
                 @if (!string.IsNullOrWhiteSpace(_routingMessage))
@@ -440,12 +499,14 @@
                         }
                     </select>
                 </div>
-                <button class="ui-button primary" type="button" disabled="@(_savingRouting || _editor.Providers.Count == 0)" @onclick="SaveRoutingAsync">
-                    @(_savingRouting ? "Saving…" : "Save routing")
-                </button>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button primary" type="button" disabled="@(_savingRouting || _editor.Providers.Count == 0)" @onclick="SaveRoutingAsync">
+                        @(_savingRouting ? "Saving…" : "Save routing")
+                    </button>
+                </div>
             </section>
 
-            <section class="ui-card cloud-options-card" aria-labelledby="cloud-options-heading">
+            <section class="ui-card settings-card cloud-options-card" aria-labelledby="cloud-options-heading">
                 <header class="ui-card-header"><h2 id="cloud-options-heading">Cloud providers &amp; fallback</h2></header>
                 <SwitchRow Title="Redact secrets before sending" Helper="Not applied to local or private-network endpoints (saved with provider)" @bind-Value="_editor.Form.RedactSecretsBeforeSending" />
                 <SwitchRow Title="Fallback on failure" Helper="Try another provider automatically when the primary endpoint fails or is unreachable" @bind-Value="_fallbackEnabled" />
@@ -459,12 +520,14 @@
                         }
                     </select>
                 </div>
-                <button class="ui-button secondary" type="button" disabled="@(_savingRouting || _editor.Providers.Count == 0)" @onclick="SaveRoutingAsync">
-                    @(_savingRouting ? "Saving…" : "Save fallback")
-                </button>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button secondary" type="button" disabled="@(_savingRouting || _editor.Providers.Count == 0)" @onclick="SaveRoutingAsync">
+                        @(_savingRouting ? "Saving…" : "Save fallback")
+                    </button>
+                </div>
             </section>
 
-            <section class="ui-card tool-limit-card" aria-labelledby="tool-limit-heading">
+            <section class="ui-card settings-card tool-limit-card" aria-labelledby="tool-limit-heading">
                 <header class="ui-card-header"><h2 id="tool-limit-heading">Agent tool calls</h2></header>
                 <p class="muted">How many tool calls the agent may make for one message. A lower chat effort can reduce it (Low 8, Medium 15, High 30), but never above this setting.</p>
                 @if (!string.IsNullOrWhiteSpace(_toolLimitMessage))
@@ -481,9 +544,11 @@
                            value="@_toolLimit" @oninput="UpdateToolLimit" />
                     <span class="field-helper">Between @ToolCallLimitService.MinimumLimit and @ToolCallLimitService.MaximumLimit. The default is @ToolCallLimitService.DefaultLimit.</span>
                 </div>
-                <button class="ui-button primary" type="button" disabled="@_savingToolLimit" @onclick="SaveToolLimitAsync">
-                    @(_savingToolLimit ? "Saving…" : "Save limit")
-                </button>
+                <div class="settings-card-actions settings-card-actions-bottom">
+                    <button class="ui-button primary" type="button" disabled="@_savingToolLimit" @onclick="SaveToolLimitAsync">
+                        @(_savingToolLimit ? "Saving…" : "Save limit")
+                    </button>
+                </div>
             </section>
         </div>
     }
@@ -522,6 +587,10 @@
     private bool _monitoringPaused;
     private bool _vpnGuardEnabled = true;
     private string? _watchdogMessage;
+    private bool _sshLoaded;
+    private int _sshServerCount;
+    private int _sshSudoCount;
+    private int _sshGroupCount;
     private bool _notificationsLoaded;
     private bool _telegramEnabled;
     private string _telegramToken = string.Empty;
@@ -690,6 +759,14 @@
         _section = section;
         _discoveryMessage = null;
         _discoveryError = null;
+        if (section == "Servers and SSH" && !_sshLoaded)
+        {
+            var allServers = await ServerInventory.ListAsync(CancellationToken.None);
+            _sshServerCount = allServers.Count;
+            _sshSudoCount = allServers.Count(server => server.SudoCapable == true);
+            _sshGroupCount = allServers.Select(server => server.Group).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            _sshLoaded = true;
+        }
         if (section == "Discovery" && !_discoveryLoaded)
         {
             _discoveryIntervalHours = await DiscoverySchedule.GetIntervalHoursAsync(CancellationToken.None);

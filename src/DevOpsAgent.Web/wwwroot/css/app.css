@@ -909,11 +909,159 @@ p {
 
 .settings-tabs {
     display: flex;
+    width: fit-content;
+    max-width: 100%;
     flex-wrap: wrap;
     gap: 4px;
     padding: 4px;
     border-radius: 16px;
     background: var(--dva-card);
+}
+
+.settings-bento-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--dva-gap);
+    align-items: stretch;
+    min-width: 0;
+}
+
+.settings-bento-main-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.85fr);
+    gap: var(--dva-gap);
+    align-items: start;
+    min-width: 0;
+}
+
+.notification-digest-card {
+    position: sticky;
+    top: var(--dva-gap);
+}
+
+.settings-row.llm-main-row {
+    display: grid;
+    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+    gap: var(--dva-gap);
+    align-items: stretch;
+    min-width: 0;
+}
+
+.settings-card {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.settings-card .ui-card-header {
+    margin-bottom: 0;
+}
+
+.settings-card > p {
+    margin: 0;
+}
+
+.settings-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.settings-card-actions-bottom {
+    margin-top: auto;
+    padding-top: 4px;
+}
+
+.execution-groups-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.watchdog-switches-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.notification-providers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+    min-width: 0;
+}
+
+.notification-provider-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.notification-footer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: auto;
+    padding-top: 6px;
+}
+
+.settings-stat-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.settings-stat-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border-radius: var(--dva-radius-tile);
+    background: var(--dva-inset);
+}
+
+.settings-stat-chip strong {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.settings-checklist {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--dva-muted);
+}
+
+@media (max-width: 960px) {
+    .settings-bento-main-side,
+    .settings-row.llm-main-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .notification-digest-card {
+        position: static;
+    }
+}
+
+@media (max-width: 900px) {
+    .settings-bento-2,
+    .watchdog-switches-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .settings-stat-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .settings-tabs button {
@@ -2237,7 +2385,6 @@ p {
     display: flex;
     flex-direction: column;
     gap: 16px;
-    max-width: 720px;
 }
 
 .discovery-settings-card > p {
@@ -2245,26 +2392,28 @@ p {
 }
 
 .execution-modes-card {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
 }
 
 .execution-modes-card > p {
-    margin: -4px 0 0;
+    margin: 0;
     color: var(--dva-muted);
 }
 
 .notification-settings-card {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 18px;
-    max-width: 860px;
 }
 
-.notification-settings-card > p { margin: -6px 0 0; }
+.notification-settings-card > p { margin: 0; }
 
 .notification-provider {
-    display: grid;
-    gap: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
     min-width: 0;
     margin: 0;
     padding: 18px;
